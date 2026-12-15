@@ -106,21 +106,37 @@ async function photon(lat, lon, kinds, radiusM, vegetarian) {
   for (const k of kinds) for (const [q, tags] of PHOTON[k] || []) jobs.push([q, tags]);
   if (vegetarian) jobs.push(['veg', ['amenity:restaurant', 'amenity:cafe', 'amenity:fast_food']], ['bhavan', ['amenity:restaurant']]);
   const cache = caches.default;
+  // Max 3 requests in flight and one retry on 429: shared Worker egress IPs get rate-limited fast.
+  const limit = (fn) => {
+    let active = 0;
+    const queue = [];
+    const next = () => {
+      if (active >= 3 || !queue.length) return;
+      active++;
+      const [args, res, rej] = queue.shift();
+      fn(...args).then(res, rej).finally(() => { active--; next(); });
+    };
+    return (...args) => new Promise((res, rej) => { queue.push([args, res, rej]); next(); });
+  };
   const results = await Promise.allSettled(
-    jobs.map(async ([q, tags]) => {
+    jobs.map(([q, tags]) => limit(async (q, tags) => {
       const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&bbox=${bbox}&limit=20&lang=en&${tags.map((t) => `osm_tag=${t}`).join('&')}`;
       const key = new Request(url);
       const hit = await cache.match(key);
       if (hit) return hit.json();
-      const res = await fetch(url, { headers: { 'User-Agent': 'saturday-planner-demo/1.0' }, signal: AbortSignal.timeout(7000) });
+      let res = await fetch(url, { headers: { 'User-Agent': 'saturday-planner-demo/1.0' }, signal: AbortSignal.timeout(7000) });
+      if (res.status === 429) {
+        await new Promise((r) => setTimeout(r, 1200));
+        res = await fetch(url, { headers: { 'User-Agent': 'saturday-planner-demo/1.0' }, signal: AbortSignal.timeout(7000) });
+      }
       if (!res.ok) throw new Error(`photon ${res.status}`);
       const data = await res.json();
       await cache.put(key, new Response(JSON.stringify(data), { headers: { 'Cache-Control': 'max-age=21600' } }));
       return data;
-    }),
+    })(q, tags)),
   );
   const ok = results.filter((r) => r.status === 'fulfilled');
-  if (!ok.length) throw new Error('Photon unavailable');
+  if (!ok.length) throw new Error(`Photon unavailable (${String(results[0]?.reason?.message || 'no response')})`);
   const T = { N: 'node', W: 'way', R: 'relation' };
   return ok.flatMap((r) => r.value.features || []).map((f) => {
     const p = f.properties || {};

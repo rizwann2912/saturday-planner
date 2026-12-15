@@ -27,10 +27,12 @@ function withTimeout(promise, ms) {
   ]);
 }
 
-export async function llmJSON(env, { system, user, schema, maxTokens = 1400, temperature = 0.3 }) {
+export async function llmJSON(env, { system, user, schema, maxTokens = 1400, temperature = 0.3, timeoutMs = 30000, models = MODELS }) {
   if (!env.AI) throw new Error('No AI binding configured');
   let lastErr;
-  for (const model of MODELS) {
+  const deadline = Date.now() + timeoutMs * 1.5;
+  for (const model of models) {
+    if (Date.now() > deadline) break;
     for (const useSchema of schema ? [true, false] : [false]) {
       try {
         const req = {
@@ -42,7 +44,7 @@ export async function llmJSON(env, { system, user, schema, maxTokens = 1400, tem
           temperature,
         };
         if (useSchema) req.response_format = { type: 'json_schema', json_schema: schema };
-        const res = await withTimeout(env.AI.run(model, req), 30000);
+        const res = await withTimeout(env.AI.run(model, req), Math.max(2000, Math.min(timeoutMs, deadline - Date.now())));
         const raw = res?.response ?? res?.result?.response ?? res;
         const data = extractJSON(raw);
         if (data && typeof data === 'object') return { data, model };

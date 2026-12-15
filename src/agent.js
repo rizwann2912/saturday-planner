@@ -147,7 +147,7 @@ export async function runAgent(env, input, emit) {
       cost,
       check,
       tradeoffs,
-      tips: skeleton.tips || [],
+      tips: (skeleton.tips || []).map((t) => String(t).replace(/^[\s,;.:-]+/, '').replace(/^./, (c) => c.toUpperCase())).filter((t) => t.length > 3),
       assumptions,
       data_source: places.source,
       planner,

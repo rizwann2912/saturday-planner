@@ -207,6 +207,7 @@ export async function generateDraftPlan(env, { prefs, geo, weather, shortlist, c
     '- Cover the person\'s main interests where possible (e.g. one stop for each). Dessert belongs after a meal or near the end, not first.',
     '- If the person likes food, include at least one proper meal (restaurant, café or cheap eats), not only dessert. Also include food if the outing spans lunch (12-2pm) or dinner (7-9pm).',
     '- Prefer well-known, specific places over generic-sounding ones. Tight budget -> free places (parks, promenades, galleries) plus chai / cheap eats.',
+    '- The outing starts at start_time: only say lunch/dinner/breakfast if it matches the time of day (after 5pm it is evening snacks or dinner).',
     '- tradeoffs must be TRUE statements about this plan; do not claim it is over budget unless it is.',
     'WRITING: why_it_fits must reference the person\'s mood, interests or constraints specifically (1-2 sentences). what_to_do is concrete (what to order / see / do). tradeoffs: honest compromises you made (e.g. "slightly further but quieter"). tips: 2-3 practical tips. Use the local currency symbol given.',
   ].join('\n');

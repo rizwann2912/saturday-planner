@@ -134,10 +134,24 @@ export async function parseUserPreferences(env, input) {
     vibe_summary: null,
   };
   const used = { llm: false, model: null, llm_error: null };
+  // Budget in free text: "around 1500 total", "₹2k", "budget of 800", "1500 rupees".
+  if (!prefs.budget && free) {
+    const b = free.match(/(?:₹|rs\.?|inr|budget(?: of| is)?|around|about|under|max)\s*(\d[\d,]*(?:\.\d+)?\s*k?)\b/i) || free.match(/\b(\d[\d,]{2,}|\d+(?:\.\d+)?\s*k)\s*(?:rs|rupees|inr|total|budget)\b/i);
+    if (b) prefs.budget = parseBudget(b[1]);
+  }
+  // Group size from free text.
+  if (!input.group_size && free) {
+    if (/\bwith (a|my|one) (friend|buddy|partner|wife|husband|girlfriend|boyfriend|date|colleague|sister|brother|mom|mother|dad|father)\b|\bcouple\b|\bthe two of us\b/i.test(free)) prefs.group_size = 2;
+    const n = free.match(/\b(\d+|two|three|four|five|six) (of us|people|friends)\b/i);
+    if (n) prefs.group_size = ({ two: 2, three: 3, four: 4, five: 5, six: 6 })[n[1].toLowerCase()] || parseInt(n[1], 10) + (/friends/i.test(n[2]) ? 1 : 0);
+  }
+  if (!prefs.available_minutes && free) prefs.available_minutes = parseMinutes((free.match(/\d+(?:\.\d+)?\s*(?:-|to)?\s*\d*\s*(?:hours?|hrs?)\b/i) || [])[0]);
   if (!prefs.city && free) {
     // Cheap rule: "I'm in Pune", "around Gurgaon", "visiting Mumbai".
-    const m = free.match(/\b(?:in|at|around|near|visiting|from)\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)/);
-    if (m && !/^(The|My|A|An|Saturday|Sunday|Weekend|Morning|Evening|Afternoon)$/.test(m[1])) prefs.city = m[1];
+    const explicit = free.match(/\bcity:\s*([^.\n]+)/i); // answer to the clarifying question
+    const m = free.match(/\b(?:in|at|visiting|from)\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)/);
+    if (explicit) prefs.city = explicit[1].trim();
+    else if (m && !/^(The|My|A|An|Saturday|Sunday|Weekend|Morning|Evening|Afternoon)$/.test(m[1])) prefs.city = m[1];
   }
 
   // 2) LLM pass: read free text + mood. Only fills fields the user did not set explicitly.
@@ -147,13 +161,14 @@ export async function parseUserPreferences(env, input) {
         schema: { name: 'prefs', schema: PARSE_SCHEMA },
         maxTokens: 500,
         temperature: 0.1,
+        timeoutMs: 8000, // rules already cover the basics; don't make the user wait on the mood read
         system:
           'You extract Saturday-outing preferences from user text. Return ONLY JSON. ' +
           `interests: ONLY what the text actually mentions, chosen from: ${INTEREST_CATEGORIES.join(', ')}; [] if none are mentioned. ` +
           'constraints: short lowercase phrases such as "vegetarian", "avoid crowded places", "no alcohol". ' +
           'energy: low if tired/drained/wants calm, high if energetic, else medium. ' +
           'available_minutes: number of minutes if stated. start_time: 24h HH:MM if stated. budget: number in local currency if stated. ' +
-          'city: the city or town mentioned anywhere ("I\'m in Pune" -> "Pune"); null only if no place is mentioned. Use null for anything else not stated. vibe_summary: one short phrase describing what would feel good for this person.',
+          'city: the CITY mentioned ("I\'m in Pune" -> "Pune"; "Delhi, near Hauz Khas" -> city "Delhi", start_area "Hauz Khas"); null only if no place is mentioned. group_size: count the person plus anyone they mention ("with a friend" -> 2). Use null for anything else not stated. vibe_summary: one short phrase describing what would feel good for this person.',
         user: JSON.stringify({ free_text: free || null, mood: prefs.mood, interests: prefs.raw_interests, constraints: prefs.raw_constraints }),
       });
       used.llm = true;
@@ -174,6 +189,20 @@ export async function parseUserPreferences(env, input) {
     } catch (e) {
       used.llm_error = String(e.message || e);
     }
+  }
+
+  // "Delhi, near Hauz Khas" / "near Hauz Khas, Delhi" -> city + starting area.
+  if (prefs.city && /,|\bnear\b/i.test(prefs.city)) {
+    const parts = prefs.city.split(/,|\bnear\b/i).map((x) => x.trim()).filter(Boolean);
+    const nearFirst = /^\s*near\b/i.test(prefs.city);
+    if (parts.length >= 2) {
+      prefs.city = nearFirst ? parts[parts.length - 1] : parts[0];
+      prefs.start_area ??= nearFirst ? parts[0] : parts.slice(1).join(', ');
+    }
+  }
+  if (free && !prefs.start_area) {
+    const a = free.match(/\b(?:near|around|from|in)\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?),\s*([A-Z][a-zA-Z]+)/);
+    if (a && prefs.city && a[2].toLowerCase() === prefs.city.toLowerCase()) prefs.start_area = a[1];
   }
 
   // 3) Decide what is missing. Ask only what blocks a good plan; assume the rest and say so.
