@@ -53,9 +53,10 @@ export async function runAgent(env, input, emit) {
   // 4. Weather + places in parallel (independent tools).
   const [weather, places0] = await Promise.all([
     step('getWeather', 'Saturday forecast (Open-Meteo)', () => getWeather(geo.lat, geo.lon).catch(() => null), (w) => (w ? `${w.date}: ${w.summary}, ${w.t_min}–${w.t_max}°C, ${w.rain_chance}% rain → ${w.note}` : 'forecast unavailable, continuing without it')),
-    step('getActivityOptions + getFoodOptions', `Real places from OpenStreetMap near ${geo.start.label}`, () => fetchPlaces({ geo, prefs, weather: null }), (p) => `${p.activities.length} activities, ${p.food.length} food places · ${p.source}${p.error ? ` · live data error: ${p.error}` : ''}`),
+    step('getActivityOptions + getFoodOptions', `Real places from OpenStreetMap near ${geo.start.label}`, () => fetchPlaces({ geo, prefs, weather: null }), (p) => `${p.activities.length} activities, ${p.food.length} food places · ${p.source}`),
   ]);
   let places = places0;
+  if (places.error) emit({ type: 'debug', tool: 'getActivityOptions', detail: places.error });
 
   // 5. Fallback: widen the search if the area is thin.
   let shortlist = rankCandidates(places, prefs, weather);

@@ -66,7 +66,7 @@ async function overpass(query) {
     await cache.put(key, new Response(JSON.stringify(out), { headers: { 'Cache-Control': 'max-age=21600' } }));
     return out;
   } catch (e) {
-    const reasons = (e.errors || [e]).map((x) => String(x.message || x).replace(/^The operation was aborted.*$/, 'timeout'));
+    const reasons = (e.errors || [e]).map((x) => String(x.message || x).replace(/^The operation was aborted.*$/, 'timeout').replace(/^Unexpected token.*$/, 'mirror returned an error page'));
     throw new Error(`Overpass unavailable (${reasons.join('; ')})`);
   }
 }
@@ -268,7 +268,7 @@ export async function fetchPlaces({ geo, prefs, weather, radiusScale = 1 }) {
     error = String(e.message || e);
     try {
       elements = await photon(start.lat, start.lon, [...actKinds, ...foodKinds], rAct, prefs.constraints.vegetarian || prefs.constraints.vegan);
-      source = 'OpenStreetMap via Photon search (Overpass was busy)';
+      source = 'OpenStreetMap via Photon search (Overpass servers busy right now, switched automatically)';
     } catch (e2) {
       error += `; ${e2.message || e2}`;
     }
