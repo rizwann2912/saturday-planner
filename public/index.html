@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Perfect Saturday Planner</title>
+  <meta name="description" content="An AI agent that plans a realistic, personalised Saturday from real places on OpenStreetMap." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☀️</text></svg>" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="sun">☀️</span>
+      <div>
+        <h1>Perfect Saturday Planner</h1>
+        <p>Tell it your city, budget, time and mood. An agent finds real places, checks the plan, and shows its work.</p>
+      </div>
+    </div>
+    <a class="howlink" href="#how">How it works</a>
+  </header>
+
+  <main class="layout">
+    <section class="card input-card">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="form" role="tab">Form</button>
+        <button class="tab" data-tab="text" role="tab">Just tell me</button>
+      </div>
+
+      <form id="planForm" autocomplete="off">
+        <div class="pane" data-pane="form">
+          <div class="row">
+            <label>City<input name="city" required placeholder="Bangalore" /></label>
+            <label>Starting area <span class="opt">optional</span><input name="start_area" placeholder="Indiranagar" /></label>
+          </div>
+          <div class="row three">
+            <label>Budget (total)<input name="budget" type="number" min="0" step="50" placeholder="2000" /></label>
+            <label>Time available<input name="available_time" placeholder="4 hours" /></label>
+            <label>Start at<input name="start_time" type="time" /></label>
+          </div>
+          <div class="row three">
+            <label>People<input name="group_size" type="number" min="1" max="12" value="1" /></label>
+            <label class="span2">Mood<input name="mood" placeholder="tired but wants to do something fun" /></label>
+          </div>
+          <fieldset>
+            <legend>Interests</legend>
+            <div class="chips" id="interestChips"></div>
+            <input class="chip-extra" id="interestExtra" placeholder="Other interests, comma separated" />
+          </fieldset>
+          <fieldset>
+            <legend>Constraints</legend>
+            <div class="chips" id="constraintChips"></div>
+            <input class="chip-extra" id="constraintExtra" placeholder="Anything else? e.g. back by 9pm" />
+          </fieldset>
+        </div>
+
+        <div class="pane hidden" data-pane="text">
+          <label>Describe your Saturday in your own words (JSON works too)
+            <textarea name="text" rows="7" placeholder="I'm in Gurgaon with about 3 hours and ₹1500. Feeling lazy but want to get out. Love books and coffee, vegetarian, hate crowds."></textarea>
+          </label>
+        </div>
+
+        <div class="presets">
+          <span>Try:</span>
+          <button type="button" data-preset="sample">Assignment sample</button>
+          <button type="button" data-preset="delhi">Delhi, books + art</button>
+          <button type="button" data-preset="vague">Vague request</button>
+          <button type="button" data-preset="tiny">₹200 budget</button>
+          <button type="button" data-preset="nowhere">Unknown city</button>
+        </div>
+
+        <button class="go" type="submit" id="goBtn">Plan my Saturday</button>
+      </form>
+    </section>
+
+    <section class="output">
+      <div class="card trace-card">
+        <div class="trace-head">
+          <h2>Agent trace</h2>
+          <label class="raw-toggle"><input type="checkbox" id="rawToggle" /> raw events</label>
+        </div>
+        <ol id="trace" class="trace"><li class="empty">Steps will stream here as the agent works.</li></ol>
+        <pre id="raw" class="raw hidden"></pre>
+      </div>
+
+      <div id="clarify" class="card clarify hidden"></div>
+      <div id="error" class="card error hidden"></div>
+      <div id="result" class="hidden"></div>
+    </section>
+  </main>
+
+  <section id="how" class="card how">
+    <h2>How it works</h2>
+    <ol>
+      <li><b>parseUserPreferences</b>: rules read the structured fields; the LLM reads free text and the mood (energy level, vibe). If the city or intent is missing it asks 1–2 questions instead of guessing.</li>
+      <li><b>geocodeCity</b> + <b>getWeather</b>: Open-Meteo (free) for coordinates and the coming Saturday's forecast. Rain pushes the plan indoors.</li>
+      <li><b>getActivityOptions</b> + <b>getFoodOptions</b>: real, named places from OpenStreetMap: Overpass API first (rich tags: opening hours, diet), Photon search if Overpass is busy, plus a few curated local picks. Vegetarian signals come from map tags and names. If the area is thin it widens the search.</li>
+      <li><b>rankCandidates</b>: code scores places on interests, distance, mood, crowding, weather and diet, and keeps a short, varied list.</li>
+      <li><b>generatePlan</b>: the LLM (Llama 3.3 70B on Workers AI) chooses only from that list by id, orders the stops and explains each choice and trade-off. It cannot invent places.</li>
+      <li><b>fitSchedule</b> + <b>estimateCost</b> + <b>validatePlan</b>: code fits stay lengths to your time window, computes ride times and costs, then checks time, budget, diet, crowds, weather and travel. Errors go back to the LLM once (<b>repairPlan</b>); if they persist, code trims the plan and fills gaps with nearby places that fit.</li>
+    </ol>
+    <p class="muted">Costs are estimates (map data has no prices). Always check opening hours before you go.</p>
+  </section>
+
+  <footer>Map data © OpenStreetMap contributors · Weather by Open-Meteo · LLM: Llama 3.3 70B on Cloudflare Workers AI</footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>
