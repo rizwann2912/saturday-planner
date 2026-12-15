@@ -81,6 +81,15 @@ let ctx = null;
 let lastPlan = null;
 let history = [];
 
+// ---------------------------------------------------------------- trace panel
+let stepCount = 0;
+function setTraceOpen(open) {
+  $('#traceCard').classList.toggle('collapsed', !open);
+  $('#traceToggle').setAttribute('aria-expanded', String(open));
+}
+$('#traceToggle').addEventListener('click', () => setTraceOpen($('#traceCard').classList.contains('collapsed')));
+function setTraceSummary(text) { $('#traceSummary').textContent = text; }
+
 function renderStep(ev) {
   const list = $('#trace');
   $('.empty', list)?.remove();
@@ -91,7 +100,13 @@ function renderStep(ev) {
     li.dataset.id = key;
     list.appendChild(li);
   }
+  if (!li.className) stepCount++;
   li.className = `step ${ev.status}`;
+  if (ev.status === 'running') {
+    setTraceSummary(`working: ${ev.tool}…`);
+    const w = $('.msg.thinking');
+    if (w) w.querySelector('.what-now').textContent = ev.detail || ev.tool;
+  }
   li.innerHTML = `<span class="ico">${ICON[ev.status] || ''}</span>
     <div><div class="tool"><code>${esc(ev.tool)}</code>${ev.ms ? `<span class="ms">${ev.ms} ms</span>` : ''}</div>
     ${ev.detail ? `<div class="detail">${esc(ev.detail)}</div>` : ''}
@@ -132,7 +147,10 @@ async function stream(url, body, onEvent) {
       onEvent(ev);
     }
   }
-  traceNote(`Finished in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  traceNote(`Finished in ${secs} s`);
+  const status = lastPlan ? (lastPlan.check.ok ? 'plan validated' : 'best-effort plan') : 'done';
+  setTraceSummary(`${stepCount} steps · ${secs} s · ${status}`);
 }
 
 async function run(payload) {
@@ -144,6 +162,11 @@ async function run(payload) {
   lastPlan = null;
   history = [];
   $('#chatLog').innerHTML = '';
+  stepCount = 0;
+  document.body.classList.remove('has-plan');
+  setTraceOpen(true);
+  setTraceSummary('');
+  $('#skeleton').classList.remove('hidden');
   const btn = $('#goBtn');
   btn.disabled = true;
   btn.textContent = 'Planning…';
@@ -152,6 +175,7 @@ async function run(payload) {
   } catch (e) {
     showError(`Could not reach the planner (${e.message}). Check your connection and try again.`);
   } finally {
+    $('#skeleton').classList.add('hidden');
     btn.disabled = false;
     btn.textContent = 'Plan my Saturday';
   }
@@ -159,8 +183,8 @@ async function run(payload) {
 
 function handle(ev, payload) {
   if (ev.type === 'step') renderStep(ev);
-  else if (ev.type === 'clarify') showClarify(ev, payload);
-  else if (ev.type === 'error') showError(ev.message);
+  else if (ev.type === 'clarify') { $('#skeleton').classList.add('hidden'); showClarify(ev, payload); }
+  else if (ev.type === 'error') { $('#skeleton').classList.add('hidden'); showError(ev.message); }
   else if (ev.type === 'plan') onPlan(ev);
   else if (ev.type === 'reply') bubble('agent', ev.text);
 }
@@ -170,6 +194,9 @@ function onPlan(ev) {
   lastPlan = ev.plan;
   if (ev.context) ctx = ev.context;
   $('#error').classList.add('hidden');
+  $('#skeleton').classList.add('hidden');
+  document.body.classList.add('has-plan');
+  setTraceOpen(false);
   showPlan(ev.plan, prev);
   if (ctx && ev.plan.stops.length) {
     $('#chat').classList.remove('hidden');
@@ -188,7 +215,8 @@ $('#chatSugg').addEventListener('click', (e) => {
 function bubble(who, text) {
   const div = document.createElement('div');
   div.className = `msg ${who}`;
-  div.textContent = text;
+  if (who === 'thinking') div.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="what-now">Reading your message…</span>';
+  else div.textContent = text;
   $('#chatLog').appendChild(div);
   $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
   if (who !== 'thinking') history.push({ role: who === 'user' ? 'user' : 'agent', text });
@@ -213,7 +241,8 @@ async function sendChat(text) {
   $('#chatBtn').disabled = true;
   const past = history.slice(-8);
   bubble('user', text);
-  const wait = bubble('thinking', 'Working on it…');
+  const wait = bubble('thinking', '');
+  stepCount = 0;
   traceNote(`Chat: "${text}"`, 'turn');
   try {
     await stream('/api/chat', { message: text, context: ctx, plan: planForChat(lastPlan), history: past }, (ev) => {
@@ -260,6 +289,15 @@ function showClarify(ev, payload) {
   $('#skipQ')?.addEventListener('click', () => run({ ...payload, skip_clarify: true }));
 }
 
+const KIND_ICON = { park: '🌳', nature: '🌿', lake: '🏞', viewpoint: '🌅', museum: '🏛', gallery: '🖼', arts_centre: '🎭', theatre: '🎭', music_venue: '🎵', live_bar: '🎸', music_shop: '🎶', bookshop: '📚', library: '📖', cinema: '🎬', historic: '🏰', attraction: '📍', mall: '🛍', market: '🧺', games: '🎳', worship: '🛕', pub: '🍺', cafe: '☕', restaurant: '🍽', fast_food: '🥟', dessert: '🍨' };
+function shortSource(src) {
+  const parts = [];
+  if (/Overpass/.test(src) && !/Overpass servers busy/.test(src)) parts.push('OpenStreetMap (Overpass)');
+  else if (/Photon/.test(src)) parts.push('OpenStreetMap (Photon)');
+  else if (/OpenStreetMap/.test(src)) parts.push('OpenStreetMap');
+  if (/curated/i.test(src)) parts.push(parts.length ? '+ curated picks' : 'Curated picks');
+  return parts.join(' ') || src;
+}
 const VEG = { veg_only: 'Pure veg', veg_options: 'Veg options', likely_veg_options: 'Likely veg options', unknown: 'Veg: check menu', non_veg_focused: 'Non-veg' };
 let map;
 
@@ -279,7 +317,7 @@ function showPlan(p, prev) {
     <div class="meta">
       ${p.weather ? `<span class="pill">🌤 ${esc(p.weather.summary)}, ${Math.round(p.weather.t_min)}–${Math.round(p.weather.t_max)}°C, ${p.weather.rain_chance}% rain</span>` : ''}
       <span class="pill">📍 ${esc(p.city)}${p.start.known ? ` · from ${esc(p.start.label)}` : ''}</span>
-      <span class="pill">🗺 ${esc(p.data_source)}</span>
+      <span class="pill" title="${esc(p.data_source)}">🗺 ${esc(shortSource(p.data_source))}</span>
       <span class="pill">🧠 ${p.planner === 'llm' ? 'LLM planner' : p.planner === 'rules' ? 'Rule-based planner (LLM down)' : 'Fallback plan'}</span>
     </div>
     ${p.stops.length ? `<div class="bars">
@@ -295,7 +333,7 @@ function showPlan(p, prev) {
           <li class="stop${before && !before.has(s.candidate_id) ? ' new' : ''}">
             <div class="time">${esc(s.start)}<span>${esc(s.end)}</span></div>
             <div class="stop-card">
-              <div class="stop-top"><span class="num">${i + 1}</span><a href="${s.maps}" target="_blank" rel="noopener">${esc(s.name)}</a><span class="kind">${esc(s.label)}</span></div>
+              <div class="stop-top"><span class="num">${i + 1}</span><span class="kicon" aria-hidden="true">${KIND_ICON[s.kind] || '📍'}</span><a href="${s.maps}" target="_blank" rel="noopener">${esc(s.name)}</a><span class="kind">${esc(s.label)}</span></div>
               <p class="what">${esc(s.what_to_do)}</p>
               <p class="why"><b>Why it fits:</b> ${esc(s.why_it_fits)}</p>
               <div class="tags">

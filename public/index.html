@@ -7,18 +7,29 @@
   <meta name="description" content="An AI agent that plans a realistic, personalised Saturday from real places on OpenStreetMap." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☀️</text></svg>" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="/styles.css?v=3" />
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <span class="sun">☀️</span>
-      <div>
-        <h1>Perfect Saturday Planner</h1>
-        <p>Tell it your city, budget, time and mood. An agent finds real places, checks the plan, shows its work, and lets you refine it in chat.</p>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <span class="sun" aria-hidden="true">☀️</span>
+        <div>
+          <h1>Perfect Saturday Planner</h1>
+          <p>Tell it your city, budget, time and mood. An AI agent finds real places nearby, checks the plan against your constraints, shows its work, and lets you refine it in chat.</p>
+        </div>
       </div>
+      <nav class="hero-links"><a href="#how">How it works</a><a href="https://github.com/rizwann2912/saturday-planner" target="_blank" rel="noopener">Code</a></nav>
     </div>
-    <a class="howlink" href="#how">How it works</a>
+    <ul class="badges">
+      <li>🐍 Python agent on Cloudflare Workers</li>
+      <li>🧠 Llama 3.3 70B</li>
+      <li>🗺 Live OpenStreetMap + weather</li>
+      <li>✅ Every plan validated in code</li>
+      <li>💬 Refine in chat</li>
+    </ul>
   </header>
 
   <main class="layout">
@@ -75,13 +86,23 @@
     </section>
 
     <section class="output">
-      <div class="card trace-card">
+      <div class="card trace-card" id="traceCard">
         <div class="trace-head">
-          <h2>Agent trace</h2>
+          <button type="button" class="trace-toggle" id="traceToggle" aria-expanded="true">
+            <span class="chev">▾</span><h2>Agent trace</h2><span id="traceSummary" class="trace-summary"></span>
+          </button>
           <label class="raw-toggle"><input type="checkbox" id="rawToggle" /> raw events</label>
         </div>
-        <ol id="trace" class="trace"><li class="empty">Steps will stream here as the agent works.</li></ol>
-        <pre id="raw" class="raw hidden"></pre>
+        <div class="trace-body">
+          <ol id="trace" class="trace"><li class="empty">Steps will stream here as the agent works: reading your request, finding places, drafting, checking and repairing the plan.</li></ol>
+          <pre id="raw" class="raw hidden"></pre>
+        </div>
+      </div>
+
+      <div id="skeleton" class="card skeleton hidden" aria-hidden="true">
+        <div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div>
+        <div class="sk-row"><div class="sk sk-block"></div><div class="sk sk-block"></div></div>
+        <div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div>
       </div>
 
       <div id="clarify" class="card clarify hidden"></div>
@@ -120,6 +141,6 @@
   <footer>Map data © OpenStreetMap contributors · Weather by Open-Meteo · LLM: Llama 3.3 70B on Cloudflare Workers AI · Backend: Python on Cloudflare Workers</footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=3"></script>
 </body>
 </html>
