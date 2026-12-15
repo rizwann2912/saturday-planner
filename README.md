@@ -83,7 +83,6 @@ Deploy with `npx wrangler deploy`.
 
 ## How I used AI tools
 
-<!-- Rizwan: edit this so it is exactly true for you before submitting -->
 Built with Claude Code as the coding agent, end to end: code, deployment, and scenario tests run against the live URL. The tests drove the main changes:
 - Geocoding "Bangalore" first returned Bangalore Town in Pakistan, so the app now prefers Nominatim.
 - Public Overpass servers were overloaded, so Photon became a second source.
