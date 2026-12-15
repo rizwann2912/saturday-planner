@@ -136,8 +136,11 @@ export async function parseUserPreferences(env, input) {
   const used = { llm: false, model: null, llm_error: null };
   // Budget in free text: "around 1500 total", "₹2k", "budget of 800", "1500 rupees".
   if (!prefs.budget && free) {
-    const b = free.match(/(?:₹|rs\.?|inr|budget(?: of| is)?|around|about|under|max)\s*(\d[\d,]*(?:\.\d+)?\s*k?)\b/i) || free.match(/\b(\d[\d,]{2,}|\d+(?:\.\d+)?\s*k)\s*(?:rs|rupees|inr|total|budget)\b/i);
-    if (b) prefs.budget = parseBudget(b[1]);
+    const notTime = '(?!\\s*(?:h|hr|hrs|hour|hours|min|mins|minutes|pm|am|people|of us|friends)\\b)';
+    const b = free.match(new RegExp(`(?:₹|rs\\.?|inr|budget(?: of| is)?|around|about|under|max)\\s*(\\d[\\d,]*(?:\\.\\d+)?\\s*k?)\\b${notTime}`, 'i'))
+      || free.match(/\b(\d[\d,]{2,}|\d+(?:\.\d+)?\s*k)\s*(?:rs|rupees|inr|bucks|total|budget)\b/i);
+    const val = b ? parseBudget(b[1]) : null;
+    if (val && val >= 50) prefs.budget = val;
   }
   // Group size from free text.
   if (!input.group_size && free) {

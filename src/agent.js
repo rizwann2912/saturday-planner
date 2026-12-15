@@ -138,7 +138,7 @@ export async function runAgent(env, input, emit) {
   emit({
     type: 'plan',
     plan: {
-      title: String(skeleton.title || `Your Saturday in ${geo.name}`).replace(/^[^\p{L}\p{N}]+/u, ''),
+      title: (() => { const t = String(skeleton.title || '').replace(/^[^\p{L}\p{N}]+/u, ''); return t && t.length <= 70 ? t : `Your Saturday in ${geo.name}`; })(),
       summary: skeleton.summary,
       city: `${geo.name}${geo.admin ? ', ' + geo.admin : ''}`,
       start: geo.start,

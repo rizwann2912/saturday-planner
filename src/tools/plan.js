@@ -225,7 +225,24 @@ export async function generateDraftPlan(env, { prefs, geo, weather, shortlist, c
     ...(feedback ? { previous_plan: previous, validator_feedback: feedback, instruction: 'Fix every error in validator_feedback. Keep what was good.' } : {}),
   });
   const { data, model } = await llmJSON(env, { system, user, schema: { name: 'plan', schema: PLAN_SCHEMA }, maxTokens: 1200, temperature: feedback ? 0.2 : 0.5 });
-  return { skeleton: data, model };
+  return { skeleton: normalizeSkeleton(data), model };
+}
+
+// Models sometimes return a string where a list is expected, or numbers as strings. Coerce once here.
+export function normalizeSkeleton(d = {}) {
+  const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(/\n|(?<=\.)\s+(?=[A-Z])/) : []).map((x) => String(x).trim()).filter(Boolean);
+  return {
+    title: String(d.title || ''),
+    summary: String(d.summary || ''),
+    stops: (Array.isArray(d.stops) ? d.stops : []).filter((s) => s && typeof s === 'object').map((s) => ({
+      candidate_id: String(s.candidate_id ?? s.id ?? ''),
+      duration_min: Number(s.duration_min) || 0,
+      what_to_do: String(s.what_to_do || ''),
+      why_it_fits: String(s.why_it_fits || ''),
+    })),
+    tradeoffs: list(d.tradeoffs),
+    tips: list(d.tips),
+  };
 }
 
 /** Rule-based planner: used when the LLM fails, and as the last-resort repair. */
