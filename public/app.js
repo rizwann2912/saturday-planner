@@ -73,14 +73,22 @@ function collect() {
 
 const ICON = { running: '<span class="spin"></span>', done: '✓', error: '✕' };
 let rawLog = [];
+let runNo = 0;
+
+// Conversation state. The server is stateless: each plan event carries a `context` that we send
+// back with the next chat message.
+let ctx = null;
+let lastPlan = null;
+let history = [];
 
 function renderStep(ev) {
   const list = $('#trace');
   $('.empty', list)?.remove();
-  let li = $(`li[data-id="${ev.id}"]`, list);
+  const key = `${runNo}-${ev.id}`;
+  let li = $(`li[data-id="${key}"]`, list);
   if (!li) {
     li = document.createElement('li');
-    li.dataset.id = ev.id;
+    li.dataset.id = key;
     list.appendChild(li);
   }
   li.className = `step ${ev.status}`;
@@ -91,38 +99,56 @@ function renderStep(ev) {
   list.scrollTop = list.scrollHeight;
 }
 
+function traceNote(text, cls = 'total') {
+  const li = document.createElement('li');
+  li.className = `step ${cls}`;
+  li.innerHTML = `<span class="ico">${cls === 'turn' ? '💬' : '⏱'}</span><div class="detail">${esc(text)}</div>`;
+  $('#trace').appendChild(li);
+  $('#trace').scrollTop = $('#trace').scrollHeight;
+}
+
+// POST a JSON body and feed every Server-Sent Event to onEvent while the agent works.
+async function stream(url, body, onEvent) {
+  runNo++;
+  const t0 = performance.now();
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) throw new Error(`Server returned ${res.status}`);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) !== -1) {
+      const chunk = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+      if (!line) continue;
+      const ev = JSON.parse(line.slice(6));
+      rawLog.push(ev);
+      $('#raw').textContent = rawLog.map((e) => JSON.stringify(e)).join('\n');
+      onEvent(ev);
+    }
+  }
+  traceNote(`Finished in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+}
+
 async function run(payload) {
   $('#trace').innerHTML = '';
-  ['#clarify', '#error', '#result'].forEach((s) => $(s).classList.add('hidden'));
+  ['#clarify', '#error', '#result', '#chat'].forEach((s) => $(s).classList.add('hidden'));
   rawLog = [];
   $('#raw').textContent = '';
+  ctx = null;
+  lastPlan = null;
+  history = [];
+  $('#chatLog').innerHTML = '';
   const btn = $('#goBtn');
   btn.disabled = true;
   btn.textContent = 'Planning…';
-  const t0 = performance.now();
   try {
-    const res = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!res.ok || !res.body) throw new Error(`Server returned ${res.status}`);
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n\n')) !== -1) {
-        const chunk = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        const line = chunk.split('\n').find((l) => l.startsWith('data: '));
-        if (!line) continue;
-        handle(JSON.parse(line.slice(6)), payload);
-      }
-    }
-    const li = document.createElement('li');
-    li.className = 'step total';
-    li.innerHTML = `<span class="ico">⏱</span><div class="detail">Finished in ${((performance.now() - t0) / 1000).toFixed(1)} s</div>`;
-    $('#trace').appendChild(li);
+    await stream('/api/plan', payload, (ev) => handle(ev, payload));
   } catch (e) {
     showError(`Could not reach the planner (${e.message}). Check your connection and try again.`);
   } finally {
@@ -132,13 +158,81 @@ async function run(payload) {
 }
 
 function handle(ev, payload) {
-  rawLog.push(ev);
-  $('#raw').textContent = rawLog.map((e) => JSON.stringify(e)).join('\n');
   if (ev.type === 'step') renderStep(ev);
   else if (ev.type === 'clarify') showClarify(ev, payload);
   else if (ev.type === 'error') showError(ev.message);
-  else if (ev.type === 'plan') showPlan(ev.plan);
+  else if (ev.type === 'plan') onPlan(ev);
+  else if (ev.type === 'reply') bubble('agent', ev.text);
 }
+
+function onPlan(ev) {
+  const prev = lastPlan;
+  lastPlan = ev.plan;
+  if (ev.context) ctx = ev.context;
+  $('#error').classList.add('hidden');
+  showPlan(ev.plan, prev);
+  if (ctx && ev.plan.stops.length) {
+    $('#chat').classList.remove('hidden');
+    if (!history.length && !$('#chatLog').children.length) bubble('agent', 'Here is your plan. Want anything changed? Ask me to swap a stop, make it cheaper, start later, add something you love, or ask why I picked a place.');
+  }
+}
+
+// ---------------------------------------------------------------- chat
+const SUGGESTIONS = ['Make it cheaper', 'Less travel, keep it close', 'Start 1 hour later', 'Add a dessert stop', 'Something more relaxing', 'Why did you pick the first stop?'];
+$('#chatSugg').innerHTML = SUGGESTIONS.map((s) => `<button type="button" class="chip">${esc(s)}</button>`).join('');
+$('#chatSugg').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (b) sendChat(b.textContent);
+});
+
+function bubble(who, text) {
+  const div = document.createElement('div');
+  div.className = `msg ${who}`;
+  div.textContent = text;
+  $('#chatLog').appendChild(div);
+  $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+  if (who !== 'thinking') history.push({ role: who === 'user' ? 'user' : 'agent', text });
+  return div;
+}
+
+// Only what the agent needs to understand the current plan (the context carries the rest).
+function planForChat(p) {
+  return {
+    stops: p.stops.map((s) => ({ name: s.name, label: s.label, start: s.start, end: s.end, est_cost: s.est_cost, veg: s.veg, why_it_fits: s.why_it_fits, what_to_do: s.what_to_do, travel: s.travel })),
+    cost: { total: p.cost.total },
+    weather: p.weather ? `${p.weather.summary}, ${p.weather.rain_chance}% rain` : null,
+  };
+}
+
+let chatBusy = false;
+async function sendChat(text) {
+  text = text.trim();
+  if (!text || chatBusy || !ctx) return;
+  chatBusy = true;
+  $('#chatInput').value = '';
+  $('#chatBtn').disabled = true;
+  const past = history.slice(-8);
+  bubble('user', text);
+  const wait = bubble('thinking', 'Working on it…');
+  traceNote(`Chat: "${text}"`, 'turn');
+  try {
+    await stream('/api/chat', { message: text, context: ctx, plan: planForChat(lastPlan), history: past }, (ev) => {
+      if (ev.type === 'reply') wait.remove();
+      handle(ev);
+    });
+  } catch (e) {
+    bubble('agent', `Sorry, I could not reach the planner (${e.message}). Try again.`);
+  } finally {
+    wait.remove();
+    chatBusy = false;
+    $('#chatBtn').disabled = false;
+    $('#chatInput').focus();
+  }
+}
+$('#chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  sendChat($('#chatInput').value);
+});
 
 function showError(msg) {
   const el = $('#error');
@@ -169,7 +263,8 @@ function showClarify(ev, payload) {
 const VEG = { veg_only: 'Pure veg', veg_options: 'Veg options', likely_veg_options: 'Likely veg options', unknown: 'Veg: check menu', non_veg_focused: 'Non-veg' };
 let map;
 
-function showPlan(p) {
+function showPlan(p, prev) {
+  const before = prev ? new Set(prev.stops.map((s) => s.candidate_id)) : null;
   const el = $('#result');
   const cur = p.cost.currency;
   const pct = (a, b) => Math.min(100, Math.round((a / Math.max(1, b)) * 100));
@@ -197,7 +292,7 @@ function showPlan(p) {
       <ol class="timeline">
         ${p.stops.map((s, i) => `
           ${s.travel && s.travel.mode !== 'start' ? `<li class="leg">${s.travel.mode === 'walk' ? '🚶' : s.travel.mode.startsWith('bus') ? '🚌' : '🛺'} ${s.travel.min} min · ${s.travel.km} km${s.travel.cost ? ` · ~${cur}${s.travel.cost}` : ''} ${i === 0 ? `from ${esc(p.start.label)}` : ''}</li>` : ''}
-          <li class="stop">
+          <li class="stop${before && !before.has(s.candidate_id) ? ' new' : ''}">
             <div class="time">${esc(s.start)}<span>${esc(s.end)}</span></div>
             <div class="stop-card">
               <div class="stop-top"><span class="num">${i + 1}</span><a href="${s.maps}" target="_blank" rel="noopener">${esc(s.name)}</a><span class="kind">${esc(s.label)}</span></div>
@@ -225,7 +320,7 @@ function showPlan(p) {
     <p class="tiny muted">${esc(p.cost.note || '')}</p>
   </div>`;
   el.classList.remove('hidden');
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!prev) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (p.stops.length && window.L) drawMap(p);
 }
 

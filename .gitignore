@@ -2,3 +2,8 @@ node_modules/
 .wrangler/
 .dev.vars
 *.log
+.venv/
+.venv-workers/
+python_modules/
+__pycache__/
+.pytest_cache/

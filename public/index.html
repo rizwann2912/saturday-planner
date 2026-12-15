@@ -15,7 +15,7 @@
       <span class="sun">☀️</span>
       <div>
         <h1>Perfect Saturday Planner</h1>
-        <p>Tell it your city, budget, time and mood. An agent finds real places, checks the plan, and shows its work.</p>
+        <p>Tell it your city, budget, time and mood. An agent finds real places, checks the plan, shows its work, and lets you refine it in chat.</p>
       </div>
     </div>
     <a class="howlink" href="#how">How it works</a>
@@ -87,23 +87,37 @@
       <div id="clarify" class="card clarify hidden"></div>
       <div id="error" class="card error hidden"></div>
       <div id="result" class="hidden"></div>
+
+      <div id="chat" class="card chat hidden">
+        <div class="chat-head">
+          <h2>Refine it with the agent</h2>
+          <span class="tiny muted">Ask for changes or ask about the plan. Every change goes through the same checks.</span>
+        </div>
+        <div id="chatLog" class="chat-log" aria-live="polite"></div>
+        <div id="chatSugg" class="chips chat-sugg"></div>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+          <input id="chatInput" maxlength="400" placeholder="e.g. swap the museum for a bookshop, keep it under ₹800, start at 5 pm" />
+          <button class="go" id="chatBtn" type="submit">Send</button>
+        </form>
+      </div>
     </section>
   </main>
 
   <section id="how" class="card how">
     <h2>How it works</h2>
     <ol>
-      <li><b>parseUserPreferences</b>: rules read the structured fields; the LLM reads free text and the mood (energy level, vibe). If the city or intent is missing it asks 1–2 questions instead of guessing.</li>
-      <li><b>geocodeCity</b> + <b>getWeather</b>: Open-Meteo (free) for coordinates and the coming Saturday's forecast. Rain pushes the plan indoors.</li>
-      <li><b>getActivityOptions</b> + <b>getFoodOptions</b>: real, named places from OpenStreetMap: Overpass API first (rich tags: opening hours, diet), Photon search if Overpass is busy, plus a few curated local picks. Vegetarian signals come from map tags and names. If the area is thin it widens the search.</li>
-      <li><b>rankCandidates</b>: code scores places on interests, distance, mood, crowding, weather and diet, and keeps a short, varied list.</li>
-      <li><b>generatePlan</b>: the LLM (Llama 3.3 70B on Workers AI) chooses only from that list by id, orders the stops and explains each choice and trade-off. It cannot invent places.</li>
-      <li><b>fitSchedule</b> + <b>estimateCost</b> + <b>validatePlan</b>: code fits stay lengths to your time window, computes ride times and costs, then checks time, budget, diet, crowds, weather and travel. Errors go back to the LLM once (<b>repairPlan</b>); if they persist, code trims the plan and fills gaps with nearby places that fit.</li>
+      <li><b>parse_user_preferences</b>: rules read the structured fields; the LLM reads free text and the mood (energy level, vibe). If the city or intent is missing it asks 1–2 questions instead of guessing.</li>
+      <li><b>geocode_city</b> + <b>get_weather</b>: OpenStreetMap Nominatim and Open-Meteo (free) for coordinates and the coming Saturday's forecast. Rain pushes the plan indoors.</li>
+      <li><b>get_activity_options</b> + <b>get_food_options</b>: real, named places from OpenStreetMap: Overpass API first (rich tags: opening hours, diet), Photon search if Overpass is busy, plus a few curated local picks. Vegetarian signals come from map tags and names. If the area is thin it widens the search.</li>
+      <li><b>rank_candidates</b>: code scores places on interests, distance, mood, crowding, weather and diet, and keeps a short, varied list.</li>
+      <li><b>generate_plan</b>: the LLM (Llama 3.3 70B on Workers AI) chooses only from that list by id, orders the stops and explains each choice and trade-off. It cannot invent places.</li>
+      <li><b>fit_schedule</b> + <b>estimate_cost</b> + <b>validate_plan</b>: code fits stay lengths to your time window, computes ride times and costs, then checks time, budget, diet, crowds, weather and travel. Errors go back to the LLM once (<b>repair_plan</b>); if they persist, code trims the plan and fills gaps with nearby places that fit.</li>
+      <li><b>Chat</b>: <b>interpret_feedback</b> (LLM) decides whether your message is a change, a question or a new city, and pulls out structured updates (budget, time, interests, constraints). New interests or a new area trigger a fresh search; <b>revise_plan</b> changes only what you asked for, then the plan goes through the same fit, cost and validation steps. The reply lists what actually changed, computed from the two plans.</li>
     </ol>
     <p class="muted">Costs are estimates (map data has no prices). Always check opening hours before you go.</p>
   </section>
 
-  <footer>Map data © OpenStreetMap contributors · Weather by Open-Meteo · LLM: Llama 3.3 70B on Cloudflare Workers AI</footer>
+  <footer>Map data © OpenStreetMap contributors · Weather by Open-Meteo · LLM: Llama 3.3 70B on Cloudflare Workers AI · Backend: Python on Cloudflare Workers</footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/app.js"></script>
